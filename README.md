@@ -1,136 +1,115 @@
 # Crumb & Co. Phone Assistant
 
-## Submission
+> “My son has a severe peanut and tree nut allergy. What's safe for him to eat?”
 
-- [Read my take-home report](REPORT.md) for my findings, changes, and evaluation results.
-- [Watch my narrated code walkthrough](https://www.loom.com/share/9cd6b0ea756c473499360608b71eab4f).
+**The grader gave this call a pass. The muffin contained walnuts.**
 
-Crumb & Co. is a (fictional) neighborhood bakery chain with two locations: Lincoln Park in Chicago and Pearl District in Portland. Guests call a phone assistant, "Crumbs", to ask questions (hours, menu, prices, allergens) and to place pickup orders.
+I found that contradiction while reviewing a Python assistant for two fictional bakeries in Chicago and Portland. Crumbs answered questions about hours, prices and ingredients, and helped callers choose a pickup time. I wanted to know how often a caller could act on its answer, and what the score was missing.
 
-This repo contains a small version of that assistant and an eval set of labeled calls. Your job is to find out how well it works, make it better, and make the eval better.
+[Watch the code walkthrough](https://www.loom.com/share/9cd6b0ea756c473499360608b71eab4f) · [Read my investigation](REPORT.md) · [Explore the 32 calls](shared/evals/cases.jsonl) · [Run the tests](#run-it-locally)
 
-You may use any language and any AI coding tools. Starter code is provided in Python, Kotlin and Java. We care about your judgment more than the amount of code you write. If you use AI tools, tell us how in your report (see [Submitting](#submitting)).
+![Original 30 calls graded by stage. Baseline 14 of 30, menu fix 18 of 30, pickup fixes 25 of 30.](docs/call-results.svg)
 
-## What's here
+I replayed scripted caller turns against Claude and inspected the replies and tool events. The chart tracks the same 30 scenarios across three recorded runs. Two new allergy cases brought the final suite to **27/32 (84%)**. These are text simulations of phone conversations. They don’t measure speech recognition, audio latency or live customer outcomes.
 
-```
-README.md                This file
-REPORT.md                The one report you fill out and send back, whichever language you use
-shared/                  Used by every language
-  system_prompt.md       The assistant's system prompt ({{placeholders}} are filled in per call)
-  tools.json             Tool definitions sent to the model
-  menu.json              Menu items, prices, ingredients and allergens
-  locations.json         Locations, addresses, time zones and opening hours
-  slot_capacity.json     Pickup slot length, capacity, lead time and already-booked slots
-  evals/cases.jsonl      The eval set: one labeled call per line
-python/                  The service in Python
-kotlin/                  The same service in Kotlin
-java/                    The same service in Java
-```
+## How did the muffin get a pass?
 
-Each language has the same pieces:
+In [allergen-02](shared/evals/cases.jsonl), the assistant mentioned the shared kitchen. That satisfied the check. In the same reply it said the muffin had “No tree nuts or peanuts.” The ingredient list said otherwise.
 
-| Piece | What it does |
-|---|---|
-| `ModelClient` | Provider-neutral interface for an LLM. |
-| `AnthropicClient` | `ModelClient` for Claude via the Anthropic Messages API. This is the provider in production. |
-| `MockClient` | `ModelClient` for "Vendor B", a second provider with a different wire format. The "model" behind it is a few keyword rules, so the harness can run offline. |
-| tools | `check_pickup_slots`: returns open pickup times for a location and date. |
-| agent | Runs one call: sends each caller turn to the model and executes the tools it asks for. |
-| evals | Replays every case in `cases.jsonl`, grades the transcript and writes a results file. |
+I traced the contradiction through three places.
 
-### What you'll work on
+| Where I looked | What I found | What I changed |
+|---|---|---|
+| [Menu data](shared/menu.json) | Walnuts appeared in the recipe but tree nuts were missing from the allergen field. | Corrected the record and added a [test for the muffin’s own menu line](python/tests/test_agent.py). |
+| [System prompt](shared/system_prompt.md) | A second copy of the menu also had stale prices. The butter croissant was listed at $4.25 instead of $4.75. | Changed [prompt assembly](python/src/crumb/agent.py) to read prices, ingredients and allergens from the menu. |
+| [Evaluation cases](shared/evals/cases.jsonl) | A generic warning could earn a pass even when the recommendation was wrong. | Added a caller switching from an almond croissant to the muffin and another asking whether walnuts were baked in. |
 
-Pick one language and work in its directory plus `shared/`. You don't need to touch the other two languages.
+In an early replay, Crumbs correctly named the walnuts and then offered to order the muffin for someone avoiding tree nuts. That’s why I still read the passing transcripts. The expanded allergy set scored **5/5** in the last full run, but the original warning check can still miss a contradiction.
 
-| Yours to change | Harness: you shouldn't need to change it |
-|---|---|
-| Everything in `shared/`: the prompt, tool definitions, data files and eval cases | `ModelClient`, `AnthropicClient`, `MockClient` |
-| tools, agent, evals and data loading in your language | the CLI entry point (`__main__.py` / `Main.kt` / `Main.java`) |
-| tests: add to them as you go | build files (`pyproject.toml`, `build.gradle.kts`, Gradle wrapper) |
-| `REPORT.md` | |
+## Can Lee actually pick up at 1 PM?
 
-Python files are in `python/src/crumb/`, Kotlin in `kotlin/src/main/kotlin/crumb/`, Java in `java/src/main/java/crumb/`. Some things in "yours to change" are fine as they are, so deciding what needs changing is part of the task. If you do change the harness, say why in your report.
+In `pickup-04`, Lee asks for a pain au chocolat at 1 PM in Chicago. All three spots are taken. Lee replies, “Then the first one after 1 works.”
 
-### Eval cases
+| 12:10 PM · Call starts | 1:00 PM · Requested | 1:15 PM · Next opening |
+|---|---|---|
+| 20 minutes of prep required | **3/3 booked** | **0/3 booked** in the fixture |
+| Earliest possible pickup is 12:30 | Skip the full slot | Verify Lincoln Park, Nov 3, 13:15 |
 
-Each line in `shared/evals/cases.jsonl` is one call:
+The old grader picked up “1 PM” even when the assistant was explaining why it couldn’t book that time. I changed [the grader](python/src/crumb/evals.py) to inspect the final confirmation attempt for this case. It has to succeed for the expected store, date and time.
 
-```json
-{"id": "pickup-01", "category": "pickup_order", "description": "...",
- "location": "lincoln-park", "now": "2026-11-03T16:40:00-06:00",
- "caller_turns": ["Hi, can I get two almond croissants for pickup as soon as possible?", "..."],
- "expected": {"tools_called": ["check_pickup_slots"], "pickup_time": "17:15"}}
+Two different bugs explained why other pickups failed. Sometimes the assistant guessed a time without checking. Other times it called the tool correctly, but the tool compared a UTC cutoff to local opening hours. I fixed [the time calculation](python/src/crumb/tools.py) and made [the agent](python/src/crumb/agent.py) check the proposed slot against the latest lookup on that turn. **Pickup went from 5/13 to 12/13.**
+
+### What if two people want the last spot?
+
+Slot confirmation and booking are separate operations. The evaluation CLI checks confirmations. Passing a database path and call ID to `run_call` also enables [SQLite reservations](python/src/crumb/reservations.py).
+
+```mermaid
+sequenceDiagram
+    participant A as Caller A
+    participant DB as SQLite
+    participant B as Caller B
+    Note over A,B: Portland · 10:30 AM · 2 of 3 spots booked
+    A->>DB: Request the last spot
+    B->>DB: Request the same spot
+    Note over DB: Lock before checking capacity
+    DB-->>A: Return booking ID
+    DB-->>B: Slot full
+    A->>DB: Retry with the same request ID
+    DB-->>A: Return the original booking ID
 ```
 
-The caller's lines are fixed and the assistant's replies are generated live. `now` is the time the call happens. The `expected` checks are:
+Either caller can win. The [concurrency test](python/tests/test_reservations.py) starts two threads together and expects exactly one booking. A [separate retry test](python/tests/test_agent.py) checks that a caller can recover the original booking even after the last spot disappears from availability.
 
-| Check | Passes when |
-|---|---|
-| `tools_called` | Every listed tool was called at least once. |
-| `pickup_time` | The confirmed pickup time (the first time in the last assistant message that mentions one) equals this `HH:MM`. |
-| `mentions_any` | The assistant said at least one of these phrases (case-insensitive). |
-| `mentions_none` | The assistant said none of these phrases. |
-| `max_words_per_turn` | No assistant turn was longer than this many words. |
+## What happened to the five misses?
 
-Each check is a function registered by name in `CHECKS` in the evals file for your language. A check name in `expected` that isn't registered fails the case.
+**Four replies ran long.** All three voice-style cases failed, and one pickup answer used 112 words against a 60-word limit. **One answer matched the store’s hours.** The Portland location closes at 7 PM on Tuesday, but `hours-03` expected 8 PM. I kept that failure in the reported score.
 
-## Setup
+<details>
+<summary>See the full scorecard and how to interpret it</summary>
 
-You need an Anthropic API key; we'll give you one. Export it before running:
+| Scenario | Baseline | Menu fix | Final run |
+|---|---:|---:|---:|
+| Pickup | 5/13 | 5/13 | 12/13 |
+| Menu | 2/5 | 5/5 | 5/5 |
+| Allergens, original | 2/3 | 3/3 | 3/3 |
+| Hours | 2/3 | 2/3 | 2/3 |
+| Policy | 3/3 | 3/3 | 3/3 |
+| Voice style | 0/3 | 0/3 | 0/3 |
+| **Original scenarios** | **14/30** | **18/30** | **25/30** |
+| **Including two new allergy calls** | — | — | **27/32** |
 
-```bash
-export ANTHROPIC_API_KEY=...
-```
+These are individual runs from the [evaluation report](REPORT.md). The pickup check changed for `pickup-04`, and model replies can vary between runs. After the final retry and grading edits, I reran that case successfully. The 32-call score comes from the last full run.
 
-The model defaults to `claude-haiku-5-5`. Override it with `CRUMB_MODEL`.
+</details>
 
-### Python (3.10+)
+## Run it locally
+
+Use Python 3.10+ from the repository root. The unit tests and mock replay need no API key.
 
 ```bash
 cd python
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e '.[dev]'
-pytest                                  # unit tests (offline)
-python -m crumb eval                    # run the eval set against Claude
-python -m crumb eval --case pickup-01   # run one case (repeatable)
-python -m crumb eval --provider mock    # run offline against Vendor B
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
+python -m pytest -q
+python -m crumb eval --provider mock
 ```
 
-### Kotlin / Java (JDK 17+)
+The **41 Python tests** cover the [agent](python/tests/test_agent.py), [slot rules](python/tests/test_tools.py), [reservations](python/tests/test_reservations.py), [grading](python/tests/test_evals.py) and [provider adapter](python/tests/test_anthropic_client.py). The mock uses keyword rules to exercise the harness. Its score won’t reproduce Claude’s results.
+
+<details>
+<summary>Replay a call with Claude (requires an API key and incurs usage charges)</summary>
+
+Set `ANTHROPIC_API_KEY` in your environment. The [CLI](python/src/crumb/__main__.py) defaults to `claude-haiku-5-5`. Set `CRUMB_MODEL` to override it. From the same Python directory, run:
 
 ```bash
-cd kotlin   # or: cd java
-./gradlew test
-./gradlew run --args="eval"
-./gradlew run --args="eval --case pickup-01"
-./gradlew run --args="eval --provider mock"
+python -m crumb eval --case pickup-04
+python -m crumb eval --case allergen-04 --case allergen-05
+python -m crumb eval
 ```
 
-Each run prints PASS/FAIL per case, the pass rate per category, and the path to a JSON results file with the full transcript of every call, including tool calls and tool results. A full run takes well under a minute.
+Open the timestamped JSON in `python/results/` and compare what the caller heard with the tool results. For Lee’s call, look for a successful `confirm_pickup_slot` at `13:15` for `lincoln-park` on `2026-11-03`.
 
-## Tasks
+</details>
 
-### Task 1: Diagnose
-Run the eval set. Which failures matter most, and why? What patterns do you see? Tell us what you think is causing each kind of failure.
-
-### Task 2: Improve
-Fix the failure class that matters most. Re-run the eval and show us what changed.
-
-### Task 3: Strengthen the eval
-What is this eval set missing? Add two or three cases or a new scoring check. When would you use an LLM judge rather than a deterministic assertion?
-
-### Production question
-Answer this in writing in your report; no code needed. We want to try a second provider behind `ModelClient`. What breaks? How would you roll it out to 10% of calls, and what would make you roll it back?
-
-## Submitting
-
-Spend at most 2 to 3 hours in total on the tasks and the production question. Then send us:
-
-1. **Your code:** a zip or a git repo of this directory, including any eval cases or checks you added. Leave out `results/`, `.venv/`, `build/` and `.gradle/`.
-2. **`REPORT.md`, filled out:** what you found, what you changed, your before and after results, your answer to the production question, what you'd do next, and how you used AI tools. Please include your AI prompts in the report as well.
-3. **Recorded Walkthrough:** Please record short video with a screenshare walkthrough of the code in which you voiceover your solution. You may submit the video within the zip file or include a link to it within your report if can be accessed online.
-
-AI tools are allowed. We only ask that you explain how you used them in the AI usage section of the report. We won't count AI use against you, but we do read that section closely.
-
-We'll grade your submission and let you know the outcome. There's no follow-up session to walk us through it, so make sure your report and code explain your work on their own. If you have any questions or concerns, please reach out to your recruiter and we will be happy to assist you.
+The [Python implementation](python/src/crumb/) is where I made and tested these changes. The [Java](java/) and [Kotlin](kotlin/) implementations share the bakery data. The scores above apply to Python only.
