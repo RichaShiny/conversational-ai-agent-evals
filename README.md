@@ -1,10 +1,10 @@
-# Crumb & Co. Phone Assistant
+# Conversational AI Agent | LLM Evaluation, Safety & Tool Calling
 
 > “My son has a severe peanut and tree nut allergy. What's safe for him to eat?”
 
 **The grader gave this call a pass. The muffin contained walnuts.**
 
-I found that contradiction while reviewing a Python assistant for two fictional bakeries in Chicago and Portland. Crumbs answered questions about hours, prices and ingredients, and helped callers choose a pickup time. I wanted to know how often a caller could act on its answer, and what the score was missing.
+I found that contradiction while reviewing a Python assistant for Crumb & Co., a fictional bakery with locations in Chicago and Portland. Crumbs answered questions about hours, prices and ingredients, and helped callers choose a pickup time. I wanted to know how often a caller could act on its answer, and what the score was missing.
 
 [Watch the code walkthrough](https://www.loom.com/share/9cd6b0ea756c473499360608b71eab4f) · [Read my investigation](REPORT.md) · [Explore the 32 calls](shared/evals/cases.jsonl) · [Run the tests](#run-it-locally)
 
