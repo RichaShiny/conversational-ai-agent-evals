@@ -1,6 +1,6 @@
 # Crumb & Co. Take-Home Report
 
-[Online version of the video walkthrough](https://www.loom.com/share/9cd6b0ea756c473499360608b71eab4f) · [Download the walkthrough (MP4)](https://github.com/RichaShiny/crumb-phone-assistant/releases/download/walkthrough-v1/crumb-code-walkthrough.mp4)
+[Online version of the video walkthrough](https://www.loom.com/share/9cd6b0ea756c473499360608b71eab4f) · [Download the walkthrough (MP4)](https://github.com/RichaShiny/conversational-ai-agent-evals/releases/download/walkthrough-v1/crumb-code-walkthrough.mp4)
 
 **Name:** Richa Tigiripally 
 **Language you worked in:** Python  
